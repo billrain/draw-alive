@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Draw Alive · 画动起来</title>
+    <link rel="stylesheet" href="./src/ui/style.css" />
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+
+    <div id="hud">
+      <button id="add-btn" class="primary">＋ 添加我的画</button>
+      <button id="clear-btn">清空</button>
+      <label id="ai-row" title="用 AI 把画美化后再放进海里">
+        <input id="ai-toggle" type="checkbox" checked />
+        ✨ AI 美化
+      </label>
+      <label id="threshold-row">
+        去背景强度
+        <input id="threshold" type="range" min="10" max="120" value="48" />
+      </label>
+      <span id="count">0 只生物</span>
+    </div>
+
+    <input id="file-input" type="file" accept="image/*" capture="environment" hidden />
+
+    <div id="hint">拍一张你画在白纸上的画 —— 它会在海里游起来 🐟</div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

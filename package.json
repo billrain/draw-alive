@@ -1,0 +1,20 @@
+{
+  "name": "draw-alive",
+  "version": "0.1.0",
+  "description": "Children's drawings come alive on a shared canvas. Draw, scan, watch them swim.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "pixi.js": "^8.6.6"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
+  }
+}

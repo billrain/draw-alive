@@ -1,0 +1,146 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #04243f;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  display: block;
+}
+
+#hud {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 14px;
+  max-width: min(720px, calc(100vw - 24px));
+  padding: 12px 18px;
+  border-radius: 28px;
+  background: rgba(4, 28, 50, 0.55);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  color: #eaf6ff;
+  font-size: 15px;
+  user-select: none;
+  z-index: 10;
+}
+
+#hud button {
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #eaf6ff;
+  font-size: 15px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+#hud button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+#hud button:active {
+  transform: scale(0.96);
+}
+
+#hud button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+#hud button.primary {
+  background: linear-gradient(135deg, #38bdf8, #2563eb);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+#ai-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#ai-toggle {
+  accent-color: #38bdf8;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+#threshold-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  opacity: 0.85;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+#threshold {
+  accent-color: #38bdf8;
+}
+
+#count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+#hint {
+  position: fixed;
+  top: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: rgba(4, 28, 50, 0.45);
+  backdrop-filter: blur(8px);
+  color: #eaf6ff;
+  font-size: 15px;
+  z-index: 10;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+
+#hint.hidden {
+  opacity: 0;
+}
+
+@media (max-width: 520px) {
+  #threshold-row {
+    display: none;
+  }
+  #hud {
+    gap: 10px;
+    bottom: 16px;
+  }
+}
