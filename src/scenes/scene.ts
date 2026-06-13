@@ -1,4 +1,5 @@
 import type { Application, Container } from "pixi.js";
+import type { BeautifyStyle } from "../ai/styles";
 import type { Bounds, MotionConfig } from "../creatures/creature";
 
 /**
@@ -11,11 +12,11 @@ export interface Scene {
   readonly id: string;
 
   /**
-   * Optional instruction for the AI beautify step, tuned to this theme
-   * (e.g. "sea creature" underwater, "bird" in the sky). When omitted the
-   * proxy uses a generic default.
+   * Optional theme-flavored prompts for the AI beautify styles (e.g. the
+   * underwater scene words them around sea creatures). Any style not
+   * provided here falls back to the generic DEFAULT_STYLE_PROMPTS.
    */
-  readonly aiPrompt?: string;
+  readonly aiPrompts?: Partial<Record<BeautifyStyle, string>>;
 
   /** Build background + ambient layers into the provided container. */
   mount(app: Application, background: Container): void;

@@ -16,14 +16,18 @@ function devApiPlugin(env: Record<string, string>): Plugin {
       }
     },
     configureServer(server) {
-      server.middlewares.use("/api/beautify", async (req, res, next) => {
-        try {
-          const mod = await server.ssrLoadModule("/api/beautify.ts");
-          await mod.default(req, res);
-        } catch (err) {
-          next(err);
-        }
-      });
+      const mountApi = (route: string, modulePath: string) => {
+        server.middlewares.use(route, async (req, res, next) => {
+          try {
+            const mod = await server.ssrLoadModule(modulePath);
+            await mod.default(req, res);
+          } catch (err) {
+            next(err);
+          }
+        });
+      };
+      mountApi("/api/beautify", "/api/beautify.ts");
+      mountApi("/api/detect-facing", "/api/detect-facing.ts");
     },
   };
 }

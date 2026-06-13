@@ -8,6 +8,8 @@ import type { MotionConfig } from "../creatures/creature";
 export interface StoredCreature extends MotionConfig {
   dataUrl: string;
   size: number;
+  /** AI-detected facing (+1 right, -1 left); absent = default right. */
+  faceSign?: 1 | -1;
 }
 
 const KEY = "draw-alive:creatures:v1";

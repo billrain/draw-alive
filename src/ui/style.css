@@ -87,11 +87,30 @@ body {
   white-space: nowrap;
 }
 
-#ai-toggle {
-  accent-color: #38bdf8;
-  width: 16px;
-  height: 16px;
+#ai-style {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: #eaf6ff;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  padding: 7px 12px;
+  font-size: 14px;
   cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+#ai-style:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+#ai-style:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+#ai-style option {
+  color: #0a2540;
+  background: #eaf6ff;
 }
 
 #threshold-row {
@@ -102,6 +121,10 @@ body {
   opacity: 0.85;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+#threshold-row.hidden {
+  display: none;
 }
 
 #threshold {

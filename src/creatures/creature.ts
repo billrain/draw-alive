@@ -30,6 +30,14 @@ export interface CreatureInit extends MotionConfig {
   y: number;
   /** Target longest-edge size on screen, px. */
   size: number;
+  /**
+   * Which way the artwork naturally faces: +1 if the head/front points
+   * right in the source image, -1 if it points left. The sprite is flipped
+   * relative to this so the creature always swims head-first. Defaults to
+   * +1 (assume the drawing faces right) for user uploads, whose orientation
+   * we can't know.
+   */
+  faceSign?: 1 | -1;
 }
 
 /**
@@ -41,6 +49,7 @@ export class Creature {
   readonly sprite: Sprite;
 
   private readonly cfg: MotionConfig;
+  private readonly faceSign: 1 | -1;
   private readonly baseScaleX: number;
   private readonly baseScaleY: number;
   private readonly phase = Math.random() * Math.PI * 2;
@@ -52,8 +61,9 @@ export class Creature {
   private driftY: number;
 
   constructor(init: CreatureInit) {
-    const { texture, x, y, size, ...cfg } = init;
+    const { texture, x, y, size, faceSign = 1, ...cfg } = init;
     this.cfg = cfg;
+    this.faceSign = faceSign;
 
     const longest = Math.max(texture.width, texture.height) || 1;
     const target = size / longest;
@@ -94,8 +104,9 @@ export class Creature {
     s.rotation = this.dir === 1 ? wiggle * 0.4 : -wiggle * 0.4;
 
     const breathe = 1 + Math.sin(this.t * 0.9 + this.phase) * 0.03;
-    // Flip horizontally to face travel direction.
-    s.scale.x = this.dir * this.baseScaleX * breathe;
+    // Flip so the artwork's front faces the travel direction. faceSign
+    // accounts for sprites drawn facing left in the first place.
+    s.scale.x = this.dir * this.faceSign * this.baseScaleX * breathe;
     s.scale.y = this.baseScaleY * breathe;
   }
 

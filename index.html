@@ -12,9 +12,15 @@
     <div id="hud">
       <button id="add-btn" class="primary">＋ 添加我的画</button>
       <button id="clear-btn">清空</button>
-      <label id="ai-row" title="用 AI 把画美化后再放进海里">
-        <input id="ai-toggle" type="checkbox" checked />
-        ✨ AI 美化
+      <button id="sound-btn" title="水下环境音">🔇</button>
+      <label id="ai-row" title="选择 AI 美化风格,画会先美化再放进海里">
+        ✨
+        <select id="ai-style">
+          <option value="refine" selected>✏️ 保留我的画</option>
+          <option value="storybook">📖 童话绘本</option>
+          <option value="photo">📷 变成真的</option>
+          <option value="off">不美化</option>
+        </select>
       </label>
       <label id="threshold-row">
         去背景强度

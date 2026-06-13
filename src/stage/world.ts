@@ -1,5 +1,7 @@
-import { Application, Container, type Texture } from "pixi.js";
+import { Application, Assets, Container, type Texture } from "pixi.js";
+import { DEFAULT_STYLE_PROMPTS, type BeautifyStyle } from "../ai/styles";
 import { Creature, type Bounds, type MotionConfig } from "../creatures/creature";
+import { DEFAULT_CREATURES } from "../creatures/defaults";
 import type { Scene } from "../scenes/scene";
 import {
   clearCreatures,
@@ -16,25 +18,35 @@ export interface SpawnSpec extends MotionConfig {
   texture: Texture;
   dataUrl: string;
   size: number;
+  /** Natural facing of the artwork (+1 right, -1 left); defaults to +1. */
+  faceSign?: 1 | -1;
+}
+
+interface Entry {
+  creature: Creature;
+  /** Present only for user drawings — resident defaults aren't persisted. */
+  record?: StoredCreature;
 }
 
 /**
  * The running world: a Pixi application with a background layer (owned by
  * the active scene) and a creature layer. Drives one ticker loop that
- * advances the scene and every creature, and mirrors live creatures into
- * localStorage so a refresh brings them back.
+ * advances the scene and every creature. User drawings are mirrored into
+ * localStorage so a refresh brings them back; the resident starter trio
+ * (bundled assets) is spawned on every load and after every clear, so the
+ * tank is never empty.
  */
 export class World {
   private readonly app = new Application();
   private readonly background = new Container();
   private readonly creatureLayer = new Container();
-  private readonly creatures: Creature[] = [];
+  private readonly entries: Entry[] = [];
   private readonly records: StoredCreature[] = [];
-  /** Bumped on clear() so an in-flight restore() knows to stop adding. */
+  /** Bumped on clear() so in-flight restore/spawnDefaults stop adding. */
   private generation = 0;
 
-  /** Notified whenever the live creature count changes. */
-  onCountChange?: (count: number) => void;
+  /** Notified with (total, userDrawn) whenever the population changes. */
+  onCountChange?: (total: number, userDrawn: number) => void;
 
   constructor(private readonly scene: Scene) {}
 
@@ -59,9 +71,10 @@ export class World {
       const dt = Math.min(ticker.deltaMS / 1000, 0.05); // clamp tab-switch jumps
       const b = this.bounds();
       this.scene.update(dt, b);
-      for (const c of this.creatures) c.update(dt, b);
+      for (const e of this.entries) e.creature.update(dt, b);
     });
 
+    await this.spawnDefaults();
     await this.restore();
   }
 
@@ -69,9 +82,13 @@ export class World {
     return { width: this.app.screen.width, height: this.app.screen.height };
   }
 
-  /** The active scene's AI beautify instruction, if it defines one. */
-  get aiPrompt(): string | undefined {
-    return this.scene.aiPrompt;
+  private notify(): void {
+    this.onCountChange?.(this.entries.length, this.records.length);
+  }
+
+  /** Prompt for a beautify style: scene-flavored if available, else generic. */
+  promptFor(style: BeautifyStyle): string {
+    return this.scene.aiPrompts?.[style] ?? DEFAULT_STYLE_PROMPTS[style];
   }
 
   /** Build the per-creature spawn spec (size + motion) from the scene. */
@@ -79,8 +96,20 @@ export class World {
     return this.scene.motionFor(this.bounds());
   }
 
-  /** Add a new creature, persist it, and recycle the oldest if over cap. */
-  add(spec: SpawnSpec, persist = true): void {
+  /** Add a user drawing: spawn it and persist it. */
+  add(spec: SpawnSpec): void {
+    const { texture: _t, ...record } = spec;
+    void _t;
+    this.records.push(record);
+    saveCreatures(this.records);
+    this.spawn(spec, record);
+  }
+
+  /** Put a creature into the tank; recycle the oldest if over cap. */
+  private spawn(
+    spec: Omit<SpawnSpec, "dataUrl"> & { dataUrl?: string },
+    record?: StoredCreature,
+  ): void {
     const b = this.bounds();
     const creature = new Creature({
       texture: spec.texture,
@@ -92,36 +121,52 @@ export class World {
       bobFrequency: spec.bobFrequency,
       wobble: spec.wobble,
       wobbleFrequency: spec.wobbleFrequency,
+      faceSign: spec.faceSign,
     });
-    this.creatures.push(creature);
+    this.entries.push({ creature, record });
     this.creatureLayer.addChild(creature.sprite);
 
-    if (persist) {
-      const { texture: _t, ...record } = spec;
-      void _t;
-      this.records.push(record);
-      saveCreatures(this.records);
+    while (this.entries.length > MAX_LIVE) {
+      const old = this.entries.shift()!;
+      old.creature.destroy();
+      if (old.record) {
+        const i = this.records.indexOf(old.record);
+        if (i >= 0) {
+          this.records.splice(i, 1);
+          saveCreatures(this.records);
+        }
+      }
     }
 
-    while (this.creatures.length > MAX_LIVE) {
-      const old = this.creatures.shift();
-      old?.destroy();
-      this.records.shift();
-    }
-
-    this.onCountChange?.(this.creatures.length);
+    this.notify();
   }
 
   clear(): void {
-    this.generation++; // cancel any in-flight restore
-    for (const c of this.creatures) c.destroy();
-    this.creatures.length = 0;
+    this.generation++; // cancel any in-flight restore/spawnDefaults
+    for (const e of this.entries) e.creature.destroy();
+    this.entries.length = 0;
     this.records.length = 0;
     clearCreatures();
-    this.onCountChange?.(0);
+    this.notify();
+    // A cleared tank resets to the resident starter trio.
+    void this.spawnDefaults();
   }
 
-  /** Bring stored creatures back to life on page load. */
+  /** Spawn the bundled resident creatures (clownfish, turtle, lobster…). */
+  private async spawnDefaults(): Promise<void> {
+    const generation = this.generation;
+    for (const { url, faceSign } of DEFAULT_CREATURES) {
+      try {
+        const texture = await Assets.load<Texture>(url);
+        if (generation !== this.generation) return;
+        this.spawn({ texture, faceSign, ...this.motionFor() });
+      } catch {
+        /* a missing asset must never break the tank */
+      }
+    }
+  }
+
+  /** Bring stored user drawings back to life on page load. */
   private async restore(): Promise<void> {
     const stored = loadCreatures();
     const generation = this.generation;
@@ -130,11 +175,11 @@ export class World {
         const texture = await dataURLToTexture(rec.dataUrl);
         if (generation !== this.generation) return; // cleared mid-restore
         this.records.push(rec);
-        this.add({ ...rec, texture }, false);
+        this.spawn({ ...rec, texture }, rec);
       } catch {
         /* skip a single unreadable record */
       }
     }
-    this.onCountChange?.(this.creatures.length);
+    this.notify();
   }
 }
