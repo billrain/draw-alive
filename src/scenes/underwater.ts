@@ -1,4 +1,12 @@
-import { Assets, Container, Graphics, Sprite, Texture, type Application } from "pixi.js";
+import {
+  Assets,
+  Container,
+  Graphics,
+  RendererType,
+  Sprite,
+  Texture,
+  type Application,
+} from "pixi.js";
 import type { Bounds, MotionConfig } from "../creatures/creature";
 import type { Scene } from "./scene";
 import { Terrain3D } from "./terrain3d";
@@ -162,10 +170,14 @@ export class UnderwaterScene implements Scene {
     this.artwork.alpha = 0;
 
     const glowTexture = makeGlowTexture();
+    // Pixi's CanvasRenderer (used when WebGL is unavailable) washes every
+    // sprite out to a white silhouette when an additive-blended glow shares
+    // the stage; skip additive blending there so creatures keep their colors.
+    const supportsAdditiveBlend = app.renderer.type !== RendererType.CANVAS;
     for (let i = 0; i < 3; i++) {
       const glow = new Sprite(glowTexture);
       glow.anchor.set(0.5);
-      glow.blendMode = "add";
+      if (supportsAdditiveBlend) glow.blendMode = "add";
       glow.alpha = 0.04 + i * 0.012;
       this.glows.push(glow);
       this.glowLayer.addChild(glow);
