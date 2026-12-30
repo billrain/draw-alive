@@ -98,6 +98,26 @@ export class World {
     return this.scene.motionFor(this.bounds());
   }
 
+  /** Logical stage size in CSS pixels (creatures live in these coordinates). */
+  get size(): Bounds {
+    return this.bounds();
+  }
+
+  /**
+   * Startle the topmost creature under stage point (x, y). Taps on empty
+   * water do nothing. Returns true when a creature was hit.
+   */
+  tapAt(x: number, y: number): boolean {
+    for (let i = this.entries.length - 1; i >= 0; i--) {
+      const creature = this.entries[i].creature;
+      if (creature.containsPoint(x, y)) {
+        creature.dart(x, y);
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Add a user drawing: spawn it and persist it. */
   add(spec: SpawnSpec): void {
     const { texture: _t, ...record } = spec;

@@ -50,6 +50,25 @@ async function boot(): Promise<void> {
 
   await world.init(canvas);
 
+  // Tap/click a creature to startle it away. The HUD sits above the canvas
+  // in its own stacking layer, so its buttons never reach this listener.
+  canvas.addEventListener("pointerdown", (event) => {
+    if (!event.isPrimary) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const size = world.size;
+    world.tapAt(
+      ((event.clientX - rect.left) / rect.width) * size.width,
+      ((event.clientY - rect.top) / rect.height) * size.height,
+    );
+  });
+
+  // Dev-only handle so the browser check script can inspect live creatures.
+  if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV) {
+    (window as unknown as { __drawAlive?: { world: World } }).__drawAlive = { world };
+  }
+
   addBtn.addEventListener("click", () => fileInput.click());
   clearBtn.addEventListener("click", () => world.clear());
 
