@@ -91,8 +91,10 @@ export class Creature {
 
     // Slow vertical drift toward a wandering target, plus a gentle bob.
     if (Math.abs(this.baseY - this.driftY) < 2) {
-      const top = bounds.height * 0.12;
-      const bottom = bounds.height * 0.88;
+      // The illustrated cavern is intentionally dense around its edges;
+      // creatures wander through the bright central opening instead.
+      const top = bounds.height * 0.14;
+      const bottom = bounds.height * 0.78;
       this.driftY = top + Math.random() * (bottom - top);
     }
     this.baseY += (this.driftY - this.baseY) * Math.min(1, dt * 0.2);

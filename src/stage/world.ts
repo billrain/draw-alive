@@ -55,7 +55,9 @@ export class World {
       canvas,
       resizeTo: window,
       antialias: true,
-      background: "#04243f",
+      // Transparent so the Three.js reef canvas (or the scene's own 2D
+      // fallback artwork) shows through underneath.
+      backgroundAlpha: 0,
       autoDensity: true,
       resolution: Math.min(window.devicePixelRatio || 1, 2),
     });
@@ -111,11 +113,15 @@ export class World {
     record?: StoredCreature,
   ): void {
     const b = this.bounds();
+    // Keep both newly added and restored drawings inside the cavern's open
+    // center. Older localStorage records may carry the previous scene's much
+    // larger size, so clamp them when spawning without rewriting user data.
+    const size = Math.min(spec.size, Math.min(b.width, b.height) * 0.14);
     const creature = new Creature({
       texture: spec.texture,
-      x: spec.size + Math.random() * Math.max(1, b.width - spec.size * 2),
-      y: b.height * (0.2 + Math.random() * 0.6),
-      size: spec.size,
+      x: size + Math.random() * Math.max(1, b.width - size * 2),
+      y: b.height * (0.18 + Math.random() * 0.58),
+      size,
       speed: spec.speed,
       bobAmplitude: spec.bobAmplitude,
       bobFrequency: spec.bobFrequency,

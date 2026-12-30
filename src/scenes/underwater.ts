@@ -1,27 +1,27 @@
-import { Container, Graphics, Sprite, Texture, type Application } from "pixi.js";
+import { Assets, Container, Graphics, Sprite, Texture, type Application } from "pixi.js";
 import type { Bounds, MotionConfig } from "../creatures/creature";
 import type { Scene } from "./scene";
+import { Terrain3D } from "./terrain3d";
 
 interface Bubble {
   g: Graphics;
-  speed: number; // px/sec upward
-  swayPhase: number;
-  swayAmp: number;
-  r: number;
+  speed: number;
+  phase: number;
+  sway: number;
+  radius: number;
 }
 
-interface Ray {
-  s: Sprite;
-  xFrac: number;
-  baseAlpha: number;
+interface Mote {
+  g: Graphics;
+  vx: number;
+  vy: number;
   phase: number;
 }
 
-interface Weed {
+interface Vine {
   g: Graphics;
   xFrac: number;
   heightFrac: number;
-  segments: number;
   phase: number;
   speed: number;
   width: number;
@@ -32,64 +32,70 @@ interface Weed {
   maxH: number;
 }
 
-interface Mote {
-  g: Graphics;
-  vx: number;
-  phase: number;
-}
+const BACKDROP_URL = "scenes/underwater-cavern-v2.webp";
+const BUBBLE_COUNT = 48;
+const MOTE_COUNT = 54;
+const VINE_COLORS = [0x092f5b, 0x0d5370, 0x126b70, 0x183f68];
 
-const BUBBLE_COUNT = 56;
-const RAY_COUNT = 5;
-const WEED_COUNT = 14;
-const FG_WEED_COUNT = 6;
-const MOTE_COUNT = 36;
-
-const WEED_COLORS = [0x1e6b4f, 0x2a8563, 0x17574a, 0x35936b];
-/** Foreground strands are darker — closer to the glass, in shadow. */
-const FG_WEED_COLORS = [0x0f4a3a, 0x123f33, 0x1a5c47];
-
-/** Build a vertical water gradient as a 1x256 texture, stretched to fill. */
-function makeGradientTexture(): Texture {
+/** Colorful first-paint fallback while the illustrated WebP is loading. */
+function makeFallbackTexture(): Texture {
   const canvas = document.createElement("canvas");
-  canvas.width = 1;
+  canvas.width = 512;
   canvas.height = 256;
   const ctx = canvas.getContext("2d")!;
-  const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, "#54cdec"); // sunlit surface
-  grad.addColorStop(0.35, "#1e86b8");
-  grad.addColorStop(0.7, "#0b4a78");
-  grad.addColorStop(1, "#021c30"); // deep water
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 1, 256);
+  const horizontal = ctx.createLinearGradient(0, 0, canvas.width, 0);
+  horizontal.addColorStop(0, "#783b96");
+  horizontal.addColorStop(0.25, "#df587d");
+  horizontal.addColorStop(0.48, "#35bce0");
+  horizontal.addColorStop(0.76, "#16a987");
+  horizontal.addColorStop(1, "#bd873b");
+  ctx.fillStyle = horizontal;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const depth = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  depth.addColorStop(0, "rgba(4,32,76,0.08)");
+  depth.addColorStop(1, "rgba(1,22,52,0.62)");
+  ctx.fillStyle = depth;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
   return Texture.from(canvas);
 }
 
-/** Tall soft beam fading downward, for god rays from the surface. */
-function makeRayTexture(): Texture {
+function makeGlowTexture(): Texture {
+  const size = 384;
   const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 512;
+  canvas.width = canvas.height = size;
   const ctx = canvas.getContext("2d")!;
-  const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0, "rgba(200,240,255,0.85)");
-  grad.addColorStop(0.6, "rgba(200,240,255,0.25)");
-  grad.addColorStop(1, "rgba(200,240,255,0)");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 64, 512);
+  const gradient = ctx.createRadialGradient(
+    size / 2,
+    size / 2,
+    0,
+    size / 2,
+    size / 2,
+    size / 2,
+  );
+  gradient.addColorStop(0, "rgba(205,255,255,0.85)");
+  gradient.addColorStop(0.35, "rgba(103,235,255,0.28)");
+  gradient.addColorStop(1, "rgba(68,186,255,0)");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
   return Texture.from(canvas);
 }
 
-/** Darkened edges so the tank feels deep and framed. */
 function makeVignetteTexture(): Texture {
   const size = 512;
   const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = canvas.height = size;
   const ctx = canvas.getContext("2d")!;
-  const grad = ctx.createRadialGradient(size / 2, size / 2, size * 0.3, size / 2, size / 2, size * 0.72);
-  grad.addColorStop(0, "rgba(2,12,28,0)");
-  grad.addColorStop(1, "rgba(2,12,28,0.5)");
-  ctx.fillStyle = grad;
+  const gradient = ctx.createRadialGradient(
+    size / 2,
+    size / 2,
+    size * 0.35,
+    size / 2,
+    size / 2,
+    size * 0.72,
+  );
+  gradient.addColorStop(0, "rgba(3,18,48,0)");
+  gradient.addColorStop(1, "rgba(3,12,38,0.58)");
+  ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, size, size);
   return Texture.from(canvas);
 }
@@ -97,9 +103,6 @@ function makeVignetteTexture(): Texture {
 export class UnderwaterScene implements Scene {
   readonly id = "underwater";
 
-  // Sea-flavored prompts for the three beautify styles. "refine" must never
-  // say "transform into a sea creature" — that invites redrawing a different
-  // animal, and the child must recognize their own drawing when it swims.
   readonly aiPrompts = {
     refine:
       "Clean up and refine this child's drawing while preserving it exactly. " +
@@ -124,282 +127,233 @@ export class UnderwaterScene implements Scene {
       "water, no other objects, no text.",
   };
 
-  private readonly bg = new Sprite(makeGradientTexture());
-  private readonly rays: Ray[] = [];
-  private readonly caustics = new Container();
-  private readonly lights: Sprite[] = [];
-  private readonly seabedFar = new Graphics();
-  private readonly corals = new Graphics();
-  private readonly seabedNear = new Graphics();
-  private readonly surface = new Graphics();
-  private readonly weedLayer = new Container();
-  private readonly weeds: Weed[] = [];
-  private readonly fgWeedLayer = new Container();
-  private readonly fgWeeds: Weed[] = [];
+  private readonly fallback = new Sprite(makeFallbackTexture());
+  private readonly artwork = new Sprite(Texture.EMPTY);
+  private readonly backdrop = new Container();
+  private readonly glowLayer = new Container();
+  private readonly glows: Sprite[] = [];
   private readonly moteLayer = new Container();
   private readonly motes: Mote[] = [];
   private readonly bubbleLayer = new Container();
   private readonly bubbles: Bubble[] = [];
+  private readonly foreground = new Container();
+  private readonly vines: Vine[] = [];
   private readonly vignette = new Sprite(makeVignetteTexture());
 
+  private artworkReady = false;
+  private artworkAlpha = 0;
+  private artworkScale = 1;
+  private pointerX = 0;
+  private pointerY = 0;
+  private parallaxX = 0;
+  private parallaxY = 0;
+  private lastBounds: Bounds = { width: 0, height: 0 };
+  private terrain3d: Terrain3D | null = null;
+  private terrainMix = 0;
+  private terrainMixTarget = 0;
+  private terrainGeneration = 0;
   private t = 0;
 
   mount(app: Application, background: Container): void {
-    this.bg.anchor.set(0);
-    background.addChild(this.bg);
+    this.backdrop.addChild(this.fallback, this.artwork);
+    background.addChild(this.backdrop);
+    this.fallback.anchor.set(0);
+    this.artwork.anchor.set(0.5);
+    this.artwork.alpha = 0;
 
-    // God rays slanting down from the surface.
-    const rayTexture = makeRayTexture();
-    const rayLayer = new Container();
-    for (let i = 0; i < RAY_COUNT; i++) {
-      const s = new Sprite(rayTexture);
-      s.anchor.set(0.5, 0);
-      s.blendMode = "add";
-      s.rotation = (Math.random() - 0.5) * 0.3;
-      const ray: Ray = {
-        s,
-        xFrac: 0.1 + (i / RAY_COUNT) * 0.8 + Math.random() * 0.08,
-        baseAlpha: 0.05 + Math.random() * 0.06,
-        phase: Math.random() * Math.PI * 2,
-      };
-      s.alpha = ray.baseAlpha;
-      this.rays.push(ray);
-      rayLayer.addChild(s);
+    const glowTexture = makeGlowTexture();
+    for (let i = 0; i < 3; i++) {
+      const glow = new Sprite(glowTexture);
+      glow.anchor.set(0.5);
+      glow.blendMode = "add";
+      glow.alpha = 0.04 + i * 0.012;
+      this.glows.push(glow);
+      this.glowLayer.addChild(glow);
     }
-    background.addChild(rayLayer);
+    background.addChild(this.glowLayer);
 
-    // Soft caustic light blobs drifting near the surface.
-    for (let i = 0; i < 4; i++) {
-      const light = new Sprite(this.makeLightTexture());
-      light.anchor.set(0.5);
-      light.alpha = 0.12;
-      light.blendMode = "add";
-      this.lights.push(light);
-      this.caustics.addChild(light);
-    }
-    background.addChild(this.caustics);
-
-    // Wavy light band hugging the top: the water surface seen from below.
-    background.addChild(this.surface);
-
-    // Seabed silhouettes, corals, swaying weeds.
-    background.addChild(this.seabedFar);
-    background.addChild(this.corals);
-    background.addChild(this.seabedNear);
-
-    for (let i = 0; i < WEED_COUNT; i++) {
-      this.weeds.push(
-        this.makeWeed(this.weedLayer, {
-          xFrac: 0.03 + Math.random() * 0.94,
-          heightFrac: 0.14 + Math.random() * 0.18,
-          width: 5 + Math.random() * 4,
-          color: WEED_COLORS[i % WEED_COLORS.length],
-          alpha: 0.85,
-        }),
-      );
-    }
-    background.addChild(this.weedLayer);
-
-    // Drifting plankton motes for water density.
     for (let i = 0; i < MOTE_COUNT; i++) {
-      const r = 0.8 + Math.random() * 1.6;
-      const g = new Graphics().circle(0, 0, r).fill({ color: 0xcfeaff, alpha: 0.14 });
-      this.motes.push({ g, vx: (Math.random() - 0.3) * 8, phase: Math.random() * Math.PI * 2 });
+      const radius = 0.7 + Math.random() * 1.8;
+      const g = new Graphics().circle(0, 0, radius).fill({
+        color: i % 5 === 0 ? 0xfff0a8 : 0xe0fbff,
+        alpha: 0.12 + Math.random() * 0.18,
+      });
+      this.motes.push({
+        g,
+        vx: -2 + Math.random() * 7,
+        vy: -1 + Math.random() * 2,
+        phase: Math.random() * Math.PI * 2,
+      });
       this.moteLayer.addChild(g);
     }
     background.addChild(this.moteLayer);
 
     for (let i = 0; i < BUBBLE_COUNT; i++) {
-      const r = 1.5 + Math.random() * 4;
-      const g = new Graphics().circle(0, 0, r).fill({ color: 0xffffff, alpha: 0.25 });
-      const bubble: Bubble = {
+      const radius = 1.5 + Math.random() * 4.5;
+      const g = new Graphics()
+        .circle(0, 0, radius)
+        .fill({ color: 0xdffbff, alpha: 0.06 })
+        .stroke({ width: Math.max(0.7, radius * 0.16), color: 0xe8ffff, alpha: 0.25 });
+      this.bubbles.push({
         g,
-        r,
-        speed: 20 + Math.random() * 50,
-        swayPhase: Math.random() * Math.PI * 2,
-        swayAmp: 6 + Math.random() * 14,
-      };
-      this.bubbles.push(bubble);
+        radius,
+        speed: 14 + Math.random() * 38,
+        phase: Math.random() * Math.PI * 2,
+        sway: 4 + Math.random() * 10,
+      });
       this.bubbleLayer.addChild(g);
     }
     background.addChild(this.bubbleLayer);
 
-    // Foreground weeds sit on the stage itself, ABOVE the creature layer:
-    // fish swim behind them, which sells the depth of the tank. Sparse and
-    // mostly near the edges so drawings are never really hidden.
-    for (let i = 0; i < FG_WEED_COUNT; i++) {
-      const nearEdge = Math.random() < 0.7;
-      this.fgWeeds.push(
-        this.makeWeed(this.fgWeedLayer, {
-          xFrac: nearEdge
-            ? Math.random() < 0.5
-              ? Math.random() * 0.18
-              : 0.82 + Math.random() * 0.18
-            : 0.35 + Math.random() * 0.3,
-          heightFrac: 0.16 + Math.random() * 0.16,
-          width: 9 + Math.random() * 6,
-          color: FG_WEED_COLORS[i % FG_WEED_COLORS.length],
-          alpha: 0.95,
-        }),
-      );
-    }
-    app.stage.addChild(this.fgWeedLayer);
+    // A few illustrated foreground vines overlap creatures near the corners,
+    // giving the flat artwork a convincing extra depth plane.
+    const positions = [0.025, 0.095, 0.91, 0.975];
+    positions.forEach((xFrac, index) => {
+      const g = new Graphics();
+      this.vines.push({
+        g,
+        xFrac,
+        heightFrac: 0.2 + (index % 2) * 0.08,
+        phase: index * 1.7,
+        speed: 0.45 + index * 0.08,
+        width: 5 + (index % 2) * 2,
+        color: VINE_COLORS[index],
+        alpha: 0.52,
+        baseX: 0,
+        baseY: 0,
+        maxH: 0,
+      });
+      this.foreground.addChild(g);
+    });
+    app.stage.addChild(this.foreground);
 
-    // Vignette goes on the stage itself so it frames the creatures too.
-    this.vignette.alpha = 0.9;
+    this.vignette.alpha = 0.38;
     app.stage.addChild(this.vignette);
-  }
 
-  private makeWeed(
-    layer: Container,
-    opts: { xFrac: number; heightFrac: number; width: number; color: number; alpha: number },
-  ): Weed {
-    const g = new Graphics();
-    layer.addChild(g);
-    return {
-      g,
-      ...opts,
-      segments: 7,
-      phase: Math.random() * Math.PI * 2,
-      speed: 0.7 + Math.random() * 0.9,
-      baseX: 0,
-      baseY: 0,
-      maxH: 0,
+    const updatePointer = (event: PointerEvent) => {
+      const rect = app.canvas.getBoundingClientRect();
+      this.pointerX = ((event.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
+      this.pointerY = ((event.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
     };
+    app.canvas.addEventListener("pointermove", updatePointer, { passive: true });
+    app.canvas.addEventListener("pointerleave", () => {
+      this.pointerX = 0;
+      this.pointerY = 0;
+    });
+
+    void Assets.load<Texture>(BACKDROP_URL)
+      .then((texture) => {
+        this.artwork.texture = texture;
+        this.artworkReady = true;
+        this.resize(this.lastBounds);
+      })
+      .catch(() => {
+        // The colorful fallback remains visible; decoration must never break the tank.
+      });
+
+    this.mountTerrain3d();
   }
 
-  /** Redraw one strand, tip swaying more than the root. */
-  private animateWeed(weed: Weed, t: number): void {
-    const g = weed.g;
-    g.clear();
-    g.moveTo(weed.baseX, weed.baseY);
-    for (let i = 1; i <= weed.segments; i++) {
-      const prog = i / weed.segments;
-      const sway =
-        Math.sin(t * weed.speed + weed.phase + i * 0.7) * weed.maxH * 0.09 * prog * prog;
-      g.lineTo(weed.baseX + sway, weed.baseY - weed.maxH * prog);
-    }
-    g.stroke({
-      width: weed.width,
-      color: weed.color,
-      alpha: weed.alpha,
-      cap: "round",
-      join: "round",
+  /**
+   * Try the Three.js/Blender reef underneath the 2D layer.  Any failure simply
+   * leaves the illustrated cavern in place; a runtime context loss fades back
+   * and removes the canvas so the fallback path becomes permanent.
+   */
+  private mountTerrain3d(): void {
+    const canvas3d = document.getElementById("stage3d") as HTMLCanvasElement | null;
+    if (!canvas3d) return;
+    const generation = this.terrainGeneration;
+    void Terrain3D.create(canvas3d, () => {
+      if (generation !== this.terrainGeneration) return;
+      this.terrainGeneration++;
+      this.terrain3d?.dispose();
+      this.terrain3d = null;
+      this.terrainMixTarget = 0;
+      canvas3d.remove();
+    }).then((terrain) => {
+      if (generation !== this.terrainGeneration) {
+        terrain?.dispose();
+        return;
+      }
+      if (!terrain) {
+        canvas3d.remove();
+        return;
+      }
+      this.terrain3d = terrain;
+      this.terrainMixTarget = 1;
     });
   }
 
-  private makeLightTexture(): Texture {
-    const size = 512;
-    const canvas = document.createElement("canvas");
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext("2d")!;
-    const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-    grad.addColorStop(0, "rgba(180,235,255,1)");
-    grad.addColorStop(1, "rgba(180,235,255,0)");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-    return Texture.from(canvas);
-  }
+  private drawVine(vine: Vine, t: number): void {
+    const g = vine.g;
+    const segments = 9;
+    g.clear();
+    g.moveTo(vine.baseX, vine.baseY);
 
-  /** Rolling silhouette hills + scattered stones + simple fan corals. */
-  private drawSeabed(b: Bounds): void {
-    const { width: w, height: h } = b;
-
-    const hills = (g: Graphics, baseline: number, amp: number, color: number) => {
-      g.clear();
-      g.moveTo(0, h);
-      g.lineTo(0, baseline);
-      const bumps = 5;
-      for (let i = 0; i < bumps; i++) {
-        const x0 = (w / bumps) * i;
-        const x1 = (w / bumps) * (i + 1);
-        // Deterministic-ish variation so resize doesn't jitter wildly.
-        const lift = amp * (0.4 + 0.6 * Math.abs(Math.sin(i * 2.7 + baseline)));
-        g.quadraticCurveTo((x0 + x1) / 2, baseline - lift, x1, baseline + amp * 0.15);
-      }
-      g.lineTo(w, h);
-      g.closePath();
-      g.fill({ color });
-    };
-
-    hills(this.seabedFar, h * 0.92, h * 0.05, 0x0a2940);
-    hills(this.seabedNear, h * 0.965, h * 0.035, 0x123a55);
-
-    // Stones along the near bed.
-    for (let i = 0; i < 6; i++) {
-      const sx = w * (0.08 + i * 0.16 + 0.04 * Math.sin(i * 5));
-      const sr = 6 + (i % 3) * 5;
-      this.seabedNear.ellipse(sx, h * 0.985, sr * 1.6, sr).fill({ color: 0x0c2c44 });
+    const points: Array<{ x: number; y: number }> = [];
+    for (let i = 1; i <= segments; i++) {
+      const progress = i / segments;
+      const sway =
+        Math.sin(t * vine.speed + vine.phase + i * 0.45) *
+        vine.maxH *
+        0.055 *
+        progress *
+        progress;
+      const point = {
+        x: vine.baseX + sway,
+        y: vine.baseY - vine.maxH * progress,
+      };
+      points.push(point);
+      g.lineTo(point.x, point.y);
     }
+    g.stroke({ width: vine.width, color: vine.color, alpha: vine.alpha, cap: "round" });
 
-    // Fan corals: radiating strokes from a few base points.
-    this.corals.clear();
-    const bases = [
-      { x: w * 0.16, color: 0x7a3258 },
-      { x: w * 0.52, color: 0x1f6f6a },
-      { x: w * 0.84, color: 0x6e3a6b },
-    ];
-    for (const { x: bx, color } of bases) {
-      const by = h * 0.955;
-      for (let k = 0; k < 6; k++) {
-        const angle = -2.6 + k * 0.38;
-        const len = 22 + (k % 3) * 12 + h * 0.015;
-        this.corals
-          .moveTo(bx, by)
-          .quadraticCurveTo(
-            bx + Math.cos(angle) * len * 0.5,
-            by + Math.sin(angle) * len * 0.7,
-            bx + Math.cos(angle) * len,
-            by + Math.sin(angle) * len,
-          )
-          .stroke({ width: 5, color, alpha: 0.9, cap: "round" });
-      }
-    }
+    points.forEach((point, index) => {
+      if (index < 2 || index % 2 !== 0) return;
+      const side = index % 4 === 0 ? -1 : 1;
+      const leafW = vine.width * 1.35;
+      g.ellipse(point.x + side * leafW, point.y, leafW, leafW * 0.52).fill({
+        color: vine.color,
+        alpha: vine.alpha * 0.92,
+      });
+    });
   }
 
   resize(bounds: Bounds): void {
+    this.lastBounds = bounds;
     const { width: w, height: h } = bounds;
-    this.bg.width = w;
-    this.bg.height = h;
+    this.terrain3d?.resize(w, h);
+    this.fallback.width = w;
+    this.fallback.height = h;
 
-    for (const ray of this.rays) {
-      ray.s.x = w * ray.xFrac;
-      ray.s.y = -10;
-      ray.s.width = w * 0.05 + 30;
-      ray.s.height = h * 0.85;
+    if (this.artworkReady) {
+      const textureWidth = this.artwork.texture.width || 1;
+      const textureHeight = this.artwork.texture.height || 1;
+      this.artworkScale = Math.max(w / textureWidth, h / textureHeight) * 1.025;
+      this.artwork.scale.set(this.artworkScale);
+      this.artwork.position.set(w / 2, h / 2);
     }
 
-    this.lights.forEach((light, i) => {
-      light.width = light.height = w * (0.5 + i * 0.15);
-      light.y = h * 0.15;
+    this.glows.forEach((glow, index) => {
+      const diameter = Math.max(w, h) * (0.58 + index * 0.13);
+      glow.width = glow.height = diameter;
+      glow.position.set(w * (0.43 + index * 0.08), h * (0.38 + index * 0.08));
     });
 
-    this.drawSeabed(bounds);
-
-    for (const weed of this.weeds) {
-      weed.baseX = w * weed.xFrac;
-      weed.baseY = h * 0.995;
-      weed.maxH = h * weed.heightFrac;
-    }
-    for (const weed of this.fgWeeds) {
-      weed.baseX = w * weed.xFrac;
-      weed.baseY = h * 1.01; // rooted just below the frame edge
-      weed.maxH = h * weed.heightFrac;
-    }
-
-    for (const m of this.motes) {
-      if (m.g.x === 0 && m.g.y === 0) {
-        m.g.x = Math.random() * w;
-        m.g.y = Math.random() * h;
+    for (const mote of this.motes) {
+      if (mote.g.x === 0 && mote.g.y === 0) {
+        mote.g.position.set(Math.random() * w, Math.random() * h);
       }
     }
-
-    for (const b of this.bubbles) {
-      if (b.g.x === 0 && b.g.y === 0) {
-        b.g.x = Math.random() * w;
-        b.g.y = Math.random() * h;
+    for (const bubble of this.bubbles) {
+      if (bubble.g.x === 0 && bubble.g.y === 0) {
+        bubble.g.position.set(Math.random() * w, Math.random() * h);
       }
+    }
+    for (const vine of this.vines) {
+      vine.baseX = w * vine.xFrac;
+      vine.baseY = h * 1.015;
+      vine.maxH = h * vine.heightFrac;
     }
 
     this.vignette.width = w;
@@ -408,82 +362,74 @@ export class UnderwaterScene implements Scene {
 
   update(dt: number, bounds: Bounds): void {
     this.t += dt;
+    this.terrain3d?.update(dt);
     const { width: w, height: h } = bounds;
-    const t = this.t;
 
-    // God rays breathe and sway slowly.
-    for (const ray of this.rays) {
-      ray.s.alpha = ray.baseAlpha * (0.65 + 0.35 * Math.sin(t * 0.3 + ray.phase));
-      ray.s.x = w * (ray.xFrac + 0.012 * Math.sin(t * 0.11 + ray.phase));
-      ray.s.rotation += Math.sin(t * 0.07 + ray.phase) * 0.0002;
+    if (this.artworkReady) {
+      if (this.terrainMixTarget === 0) {
+        this.artworkAlpha = Math.min(1, this.artworkAlpha + dt * 1.15);
+      }
+      const eased = 1 - Math.pow(1 - this.artworkAlpha, 3);
+      this.artwork.alpha = eased;
+      this.fallback.alpha = 1 - eased * 0.9;
+
+      this.parallaxX += (this.pointerX * -8 - this.parallaxX) * Math.min(1, dt * 2.4);
+      this.parallaxY += (this.pointerY * -5 - this.parallaxY) * Math.min(1, dt * 2.4);
+      this.artwork.position.set(w / 2 + this.parallaxX, h / 2 + this.parallaxY);
+      const breathe = this.artworkScale * (1 + Math.sin(this.t * 0.22) * 0.0025);
+      this.artwork.scale.set(breathe);
     }
 
-    // Caustic blobs drift side to side.
-    this.lights.forEach((light, i) => {
-      const lt = t * (0.05 + i * 0.02) + i;
-      light.x = w * (0.5 + 0.4 * Math.sin(lt));
-      light.alpha = 0.08 + 0.05 * (0.5 + 0.5 * Math.sin(lt * 1.7));
+    // Crossfade between the 2D cavern art and the 3D reef.  Easing the mix
+    // hides the moment the 3D canvas takes over (and the reverse on context loss).
+    const mixDelta = this.terrainMixTarget - this.terrainMix;
+    this.terrainMix += Math.sign(mixDelta) * Math.min(Math.abs(mixDelta), dt * 1.8);
+    const easedMix = this.terrainMix * this.terrainMix * (3 - 2 * this.terrainMix);
+    this.backdrop.alpha = 1 - easedMix;
+    this.backdrop.visible = this.backdrop.alpha > 0.001;
+    // The 2D corner vines belong to the illustrated scene; once the reef is
+    // in place they read as stray wires, so let them recede with the backdrop.
+    this.foreground.alpha = 1 - easedMix * 0.88;
+
+    this.glows.forEach((glow, index) => {
+      // A touch more bloom when the 3D reef is underneath: its flat water
+      // dome benefits from the soft luminous patch the illustration already had.
+      glow.alpha =
+        (0.035 + 0.018 * (0.5 + 0.5 * Math.sin(this.t * 0.42 + index * 1.4))) *
+        (1 + easedMix * 0.85);
+      glow.x += Math.sin(this.t * 0.17 + index) * dt * 1.2;
     });
 
-    // Water surface seen from below: a translucent band whose lower edge
-    // ripples with two interfering sine waves, plus a shimmer line.
-    const s = this.surface;
-    s.clear();
-    const step = 24;
-    s.moveTo(0, 0);
-    for (let px = 0; px <= w + step; px += step) {
-      const y = 10 + 4 * Math.sin(px * 0.015 + t * 1.3) + 2.5 * Math.sin(px * 0.033 - t * 0.7);
-      s.lineTo(px, y);
+    for (const mote of this.motes) {
+      mote.g.x += mote.vx * dt;
+      mote.g.y += (mote.vy + Math.sin(this.t * 0.7 + mote.phase) * 2.2) * dt;
+      if (mote.g.x < -4) mote.g.x = w + 4;
+      if (mote.g.x > w + 4) mote.g.x = -4;
+      if (mote.g.y < -4) mote.g.y = h + 4;
+      if (mote.g.y > h + 4) mote.g.y = -4;
     }
-    s.lineTo(w + step, 0);
-    s.closePath();
-    s.fill({ color: 0xbfeaff, alpha: 0.1 });
-    let first = true;
-    for (let px = 0; px <= w + step; px += step) {
-      const y = 16 + 4 * Math.sin(px * 0.015 + t * 1.3) + 2.5 * Math.sin(px * 0.033 - t * 0.7);
-      if (first) {
-        s.moveTo(px, y);
-        first = false;
-      } else {
-        s.lineTo(px, y);
+
+    for (const bubble of this.bubbles) {
+      bubble.phase += dt;
+      bubble.g.y -= bubble.speed * dt;
+      bubble.g.x += Math.sin(bubble.phase) * bubble.sway * dt;
+      if (bubble.g.y < -bubble.radius) {
+        bubble.g.y = h + bubble.radius;
+        bubble.g.x = Math.random() * w;
       }
     }
-    s.stroke({ width: 2, color: 0xe2f7ff, alpha: 0.28 });
 
-    // Seaweed sways, both layers.
-    for (const weed of this.weeds) this.animateWeed(weed, t);
-    for (const weed of this.fgWeeds) this.animateWeed(weed, t);
-
-    // Plankton drifts sideways with a slight vertical wave; wraps around.
-    for (const m of this.motes) {
-      m.g.x += m.vx * dt;
-      m.g.y += Math.sin(t * 0.6 + m.phase) * 3 * dt;
-      if (m.g.x < -4) m.g.x = w + 4;
-      if (m.g.x > w + 4) m.g.x = -4;
-      if (m.g.y < -4) m.g.y = h + 4;
-      if (m.g.y > h + 4) m.g.y = -4;
-    }
-
-    // Bubbles rise and sway; recycle from the bottom when off the top.
-    for (const b of this.bubbles) {
-      b.g.y -= b.speed * dt;
-      b.swayPhase += dt;
-      b.g.x += Math.sin(b.swayPhase) * b.swayAmp * dt;
-      if (b.g.y < -b.r) {
-        b.g.y = h + b.r;
-        b.g.x = Math.random() * w;
-      }
-    }
+    for (const vine of this.vines) this.drawVine(vine, this.t);
   }
 
   motionFor(bounds: Bounds): MotionConfig & { size: number } {
     const base = Math.min(bounds.width, bounds.height);
     return {
-      size: base * (0.1 + Math.random() * 0.08),
-      speed: 30 + Math.random() * 45,
-      bobAmplitude: 8 + Math.random() * 14,
-      bobFrequency: 0.6 + Math.random() * 0.8,
-      wobble: 0.08 + Math.random() * 0.1,
+      size: base * (0.08 + Math.random() * 0.065),
+      speed: 28 + Math.random() * 42,
+      bobAmplitude: 7 + Math.random() * 12,
+      bobFrequency: 0.55 + Math.random() * 0.75,
+      wobble: 0.07 + Math.random() * 0.085,
       wobbleFrequency: 3 + Math.random() * 3,
     };
   }

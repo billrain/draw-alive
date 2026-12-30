@@ -83,10 +83,35 @@ read and extend:
 | `api/` | Serverless proxy holding the DashScope key (Qwen-Image-Edit) |
 | `src/cutout/` | Background removal (border-color flood-fill, pure, testable) |
 | `src/creatures/` | A creature entity + its procedural swimming motion |
-| `src/scenes/` | **Pluggable theme interface** + the underwater scene |
+| `src/scenes/` | **Pluggable theme interface** + layered Pixi environments |
+| `src/scenes/terrain3d.ts` | Blender-made Three.js reef under the transparent Pixi stage |
+| `tools/blender/` | Reproducible low-poly reef generator and `.blend` source |
 | `src/stage/` | PixiJS app, render loop, texture helpers |
 | `src/store/` | localStorage persistence |
 | `src/ui/` | HUD styling |
+
+### The 3D reef background
+
+![The 3D coral reef behind the drawings and HUD](docs/screenshots/reef-3d-desktop.webp)
+
+The underwater scene boots with the illustrated 2D cavern, then lazily loads a
+Three.js reef on `#stage3d` behind the transparent Pixi stage. The seabed,
+cave-mouth rocks, coral, kelp and starfish are modelled procedurally in Blender
+(`tools/blender/build_reef.py` → `tools/blender/coral-reef.blend`) and committed
+as `public/scenes/coral-reef.glb`. Three.js adds fog, a slowly drifting camera,
+god rays, scrolling caustics and a gentle sway; the children's drawings stay
+2D sprites on top.
+
+Any failure (three.js import, missing GLB, WebGL) leaves the 2D illustration
+in place, and a runtime WebGL context loss returns to it. Regenerate the model
+with Blender 4.5 LTS:
+
+```bash
+blender --background --factory-startup --python tools/blender/build_reef.py
+```
+
+Blender is not needed to run or build the site — both the GLB and the 2D
+fallback are committed.
 
 ### Adding a new scene (sky, forest, …)
 
@@ -106,7 +131,9 @@ engine never changes.
 
 ## Tech
 
-Vite · TypeScript · PixiJS (WebGL). Static output, hostable anywhere.
+Vite · TypeScript · PixiJS 8 (WebGL) with a Three.js 3D reef layer authored in
+Blender, gracefully falling back to an illustrated 2D cavern. Static output,
+hostable anywhere.
 
 ## License
 

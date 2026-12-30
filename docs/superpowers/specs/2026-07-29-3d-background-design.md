@@ -3,6 +3,12 @@
 日期:2026-07-29
 状态:已获用户批准
 
+> 2026-12-23 实现更新:3D 海床最终改为 **Blender 建模 → GLB → Three.js** 加载
+> (`tools/blender/build_reef.py`、`public/scenes/coral-reef.glb`),不再使用下方
+> 描述的纯程序化地形。双 canvas 叠放、懒加载、2D 静默回退、焦散与缓慢相机漂移
+> 等架构决策仍然适用;实现见 `src/scenes/terrain3d.ts` 与 README「The 3D reef
+> background」。
+
 ## 目标
 
 在现有 PixiJS 生物层**下方**垫一层 Three.js 渲染的真 3D 海底背景,让场景有真实纵深感。生物保持 2D sprite(纸面画质感是核心体验,不动)。
